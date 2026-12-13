@@ -19,9 +19,9 @@ struct EditItemView: View {
     var body: some View {
         NavigationView {
             Form {
-                TextField("Item name", text: $item.name)
-                TextField("Price", value: $item.price, format: .number)
-                    .keyboardType(.decimalPad)
+                TextField("Item name", text: $nameCopy)
+                TextField("Price", text: $priceText)
+                    .keyboardType(.numbersAndPunctuation)   // allows "-" for discounts
                 Section("People Responsible") {
                     if people.isEmpty {
                         Text("No people in receipt")

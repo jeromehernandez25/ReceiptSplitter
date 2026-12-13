@@ -7,12 +7,20 @@
 //  tax/tip, splitt settings, and calculated totals for each person
 
 import SwiftUI
+import PhotosUI
 
 struct ReceiptDetailView: View {
     @Binding var receipt: Receipt
     @State private var showingNewItem = false
     @State private var editingItem: ReceiptItem?   // for tap-to-edit
     @FocusState private var titleFocused: Bool     // for focusing title field
+
+    // Receipt scanning
+    @State private var showingCamera = false
+    @State private var showingPhotoPicker = false
+    @State private var pickedPhoto: PhotosPickerItem?
+    @State private var scannedPages: [UIImage] = []
+    @State private var scanSession: ScanSession?    // set when there are images to read
 
     // MARK: - Totals
     private var itemsSubtotal: Double {
@@ -125,6 +133,10 @@ struct ReceiptDetailView: View {
                 } label: {
                     Label("Add Item", systemImage: "plus.circle")
                 }
+
+                scanMenu {
+                    Label("Scan Receipt", systemImage: "doc.text.viewfinder")
+                }
             }
 
             // SUMMARY (editable tax/tip)
@@ -160,6 +172,22 @@ struct ReceiptDetailView: View {
                     Spacer()
                     Text("$\(grandTotal, specifier: "%.2f")")
                         .bold()
+                }
+
+                // After a scan, compare against the total printed on the receipt
+                if let printed = receipt.printedTotal {
+                    HStack {
+                        Text("Receipt Total")
+                        Spacer()
+                        Text("$\(printed, specifier: "%.2f")")
+                            .foregroundColor(.secondary)
+                    }
+                    if abs(printed - grandTotal) >= 0.005 {
+                        Label("Grand total is off from the receipt by $\(abs(printed - grandTotal), specifier: "%.2f")",
+                              systemImage: "exclamationmark.triangle")
+                            .font(.footnote)
+                            .foregroundColor(.orange)
+                    }
                 }
             }
 
@@ -213,7 +241,40 @@ struct ReceiptDetailView: View {
         }
         .navigationTitle(receipt.title)
         .toolbar {
+            ToolbarItem(placement: .navigationBarTrailing) {
+                scanMenu {
+                    Image(systemName: "doc.text.viewfinder")
+                }
+            }
             ToolbarItem(placement: .navigationBarTrailing) { EditButton() }
+        }
+        // Receipt scanning: camera, photo library, then the review screen
+        .fullScreenCover(isPresented: $showingCamera, onDismiss: {
+            // Open the review screen only once the camera is fully closed
+            if !scannedPages.isEmpty {
+                scanSession = ScanSession(images: scannedPages)
+                scannedPages = []
+            }
+        }) {
+            DocumentScannerView { pages in
+                scannedPages = pages
+                showingCamera = false
+            }
+            .ignoresSafeArea()
+        }
+        .photosPicker(isPresented: $showingPhotoPicker, selection: $pickedPhoto, matching: .images)
+        .onChange(of: pickedPhoto) { _, item in
+            guard let item else { return }
+            Task {
+                if let data = try? await item.loadTransferable(type: Data.self),
+                   let image = UIImage(data: data) {
+                    scanSession = ScanSession(images: [image])
+                }
+                pickedPhoto = nil
+            }
+        }
+        .sheet(item: $scanSession) { session in
+            ScanReviewView(images: session.images, receipt: $receipt)
         }
         // New item sheet
         .sheet(isPresented: $showingNewItem) {
@@ -224,6 +285,26 @@ struct ReceiptDetailView: View {
         // Edit item sheet
         .sheet(item: $editingItem) { item in
             EditItemView(item: binding(for: item), people: receipt.people)
+        }
+    }
+
+    // Menu offering both ways to scan, used in the toolbar and the Items section
+    private func scanMenu<L: View>(@ViewBuilder label: () -> L) -> some View {
+        Menu {
+            Button {
+                showingCamera = true
+            } label: {
+                Label("Scan with Camera", systemImage: "camera")
+            }
+            .disabled(!DocumentScannerView.isSupported)
+
+            Button {
+                showingPhotoPicker = true
+            } label: {
+                Label("Choose from Photos", systemImage: "photo.on.rectangle")
+            }
+        } label: {
+            label()
         }
     }
 

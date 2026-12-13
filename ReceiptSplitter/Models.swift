@@ -43,6 +43,7 @@ struct Receipt: Identifiable, Codable, Hashable {
     var people: [Person] = []
     var items: [ReceiptItem] = []
     var splitMode: SplitMode = .proportional
+    var printedTotal: Double? = nil     // total printed on a scanned receipt, used to double-check the math
 }
 
 // Helper type for per-person summary
